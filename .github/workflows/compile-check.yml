@@ -65,7 +65,9 @@ jobs:
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace --console=plain
 
       - name: Assemble release APK (R8 / ProGuard rules)
-        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace --console=plain
+        # -x lintVitalAnalyzeRelease：该任务要从 Maven 解析 lint 的 detachedConfiguration，
+        # runner 上偶发解析失败（kotlin-stdlib-jdk8），与代码无关；lint 不属于本工作流目标。
+        run: ./gradlew :app:assembleRelease -x lintVitalAnalyzeRelease --no-daemon --stacktrace --console=plain
 
       # 用真 JVM 跑一遍 BC 的 ML-KEM-768：验证 API 可用 + 长度与 enigmaj 抓包一致。
       # 这一步是「加密通话为什么会静默降级 P-256」的回归测试（详见 tools/kem_check/KemCheck.java）。
