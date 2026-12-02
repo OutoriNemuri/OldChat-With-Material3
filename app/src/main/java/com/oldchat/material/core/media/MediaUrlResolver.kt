@@ -9,9 +9,10 @@ import com.oldchat.material.core.network.ServerConfig
  *
  * Candidate order:
  * 1. https://files.mcl0.dpdns.org/{oss_path}
- * 2. http://60.205.94.101:8080/v1/uploads/{path}
- * 3. https://oc.mcl0.dpdns.org/v1/uploads/{path}
- * 4. {HttpUtil.BASE_URL}/v1/uploads/{path}
+ * 2. https://oc.mcl0.dpdns.org/v1/uploads/{path}
+ * 3. {当前登录服务器}/v1/uploads/{path}
+ *
+ * 注：原第 2 路 http://60.205.94.101:8080 已下线（2026-12-02 实测超时），已移除。
  *
  * Rules:
  * - Relative paths (/v1/uploads/media/a.jpg) → generate all 4 candidates
@@ -22,7 +23,6 @@ object MediaUrlResolver {
 
     private val KNOWN_HOSTS = setOf(
         "files.mcl0.dpdns.org",
-        "60.205.94.101",
         "oc.mcl0.dpdns.org",
         "aliyuncs.com"
     )

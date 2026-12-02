@@ -240,7 +240,7 @@ class EditProfileViewModel : ViewModel() {
                 "/me/profile",
                 app.gson.toJson(
                     mapOf(
-                        "nickname" to s.nickname,
+                        "display_name" to s.nickname,
                         "signature" to s.signature
                     )
                 )

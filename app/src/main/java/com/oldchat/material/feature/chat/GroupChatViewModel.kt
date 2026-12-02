@@ -207,7 +207,7 @@ class GroupChatViewModel : ViewModel() {
 
             val result = apiClient.get(
                 "/groups/messages/after",
-                mapOf("group_id" to groupId, "after_seq" to cursor.toString(), "limit" to "100")
+                mapOf("group_id" to groupId, "seq" to cursor.toString(), "limit" to "100")
             )
 
             val body = result.getOrNull()

@@ -9,6 +9,9 @@ import android.content.SharedPreferences
  */
 class ServerConfig(context: Context) {
 
+    /** 持有 application context，供设备标识等需要 Context 的网络层工具使用。 */
+    val appContext: Context = context.applicationContext
+
     private val prefs: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     var baseUrl: String
@@ -29,7 +32,7 @@ class ServerConfig(context: Context) {
     }
 
     /**
-     * 当前 API 服务器的主机根（去掉 /v1 后缀），例如 http://60.205.94.101:8080。
+     * 当前 API 服务器的主机根（去掉 /v1 后缀），例如 https://oc.mcl0.dpdns.org。
      * 用于把 /v1/uploads/... 相对路径解析成完整 URL —— 跟随登录后实际使用的服务器。
      */
     fun mediaHostBase(): String {
@@ -114,13 +117,14 @@ class ServerConfig(context: Context) {
     }
 
     companion object {
-        // Default server (from client-guide.md §18: HttpUtil.BASE_URL 默认为 http://60.205.94.101:8080/v1)
-        const val DEFAULT_BASE_URL = "http://60.205.94.101:8080/v1"
+        // 默认服务器（HTTP-01）：原默认 http://60.205.94.101:8080/v1 已下线（2026-12-02 实测全部超时），
+        // 客户端首次安装/未填地址时会把所有请求打到死地址，因此改为主站 CF 入口（HTTPS）。
+        // 用户仍可在登录页「服务器设置」里手填其他地址。
+        const val DEFAULT_BASE_URL = "https://oc.mcl0.dpdns.org/v1"
 
-        // Known fallback servers for media URL resolution (§6.1)
+        // 历史服务器列表（仅作媒体多线路兜底，已剔除不可达的 60.205.94.101）
         val MEDIA_SERVER_CANDIDATES = listOf(
             "https://files.mcl0.dpdns.org",
-            "http://60.205.94.101:8080",
             "https://oc.mcl0.dpdns.org"
         )
 

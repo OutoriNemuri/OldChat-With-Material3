@@ -905,9 +905,11 @@ class ChatViewModel : ViewModel() {
         markReadJob = viewModelScope.launch {
             delay(MARK_READ_DEBOUNCE_MS)
             try {
+                // §7.2：`with_uid` 是「对方」的 uid，不是会话 thread_id。
+                // 原实现发 thread_id（本地可能只是对端 uid 的兜底值），已读回执因此一直不生效。
                 apiClient.post(
                     "/direct/read",
-                    gson.toJson(mapOf("thread_id" to threadId))
+                    gson.toJson(mapOf("with_uid" to friendUid))
                 )
             } catch (_: Exception) {
                 // 静默：下次标记时会再试

@@ -238,12 +238,13 @@ private fun ProfileMainScreen(
                     Spacer(Modifier.height(12.dp))
                     OutlinedButton(
                         onClick = {
-                            val next = if (presenceStatus == "online") "invisible" else "online"
+                            // 文档 §16.4 枚举为 online|offline|busy|away；原实现发了不在枚举内的 "invisible"
+                            val next = if (presenceStatus == "online") "offline" else "online"
                             CoroutineScope(Dispatchers.Main).launch {
                                 OldChatApplication.instance.apiClient.post(
                                     "/me/presence",
                                     OldChatApplication.instance.gson.toJson(
-                                        mapOf("presence_status" to next)
+                                        mapOf("status" to next)
                                     )
                                 )
                                 homeViewModel.loadProfile()

@@ -91,6 +91,7 @@ configurations.all {
 }
 
 dependencies {
+    implementation(libs.androidx.security.crypto)
     // Compose BOM
     implementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(platform(libs.androidx.compose.bom))
