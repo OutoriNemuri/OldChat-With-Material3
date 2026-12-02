@@ -16,8 +16,8 @@ android {
         applicationId = "com.oldchat.material"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3014
-        versionName = "2.4.0 (build 1)"
+        versionCode = 3016
+        versionName = "2.4.2 (build 3)"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -91,6 +91,7 @@ configurations.all {
 }
 
 dependencies {
+    implementation(libs.androidx.security.crypto)
     // Compose BOM
     implementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(platform(libs.androidx.compose.bom))

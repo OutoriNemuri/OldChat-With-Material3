@@ -201,7 +201,9 @@ class ApiClient(
         }
 
         // 401 → token refresh
+        // ERR-01：若上面已在 400/401 分支读过响应体，重发前先释放掉，避免连接泄漏。
         if (response.status.value == 401 && path !in refreshExcludePaths) {
+            if (bodyText != null) runCatching { response.bodyAsText() }
             val refreshResult = refreshToken(generationSnapshot)
             if (refreshResult.isSuccess) {
                 // Retry with new token
@@ -216,21 +218,75 @@ class ApiClient(
             }
         }
 
-        // 403 + user_banned → clear auth + trigger login
-        if (response.status.value == 403) {
-            try {
-                val body = response.bodyAsText()
-                // TODO: parse for user_banned in the exact response format
-            } catch (_: Exception) { /* ignore */ }
+        // ERR-02：统一读取响应体（只读一次），按 §24.1 错误码分类。
+        // 原实现：403 的判断在读取之前用一个空 try 读掉响应体（结果被丢弃），
+        // 后面再用 bodyAsText() 二次读取必然抛 IllegalStateException，
+        // 于是 403 的错误体彻底丢失、只有 status code 能拿去拼文案。
+        if (bodyText == null) {
+            bodyText = runCatching { response.bodyAsText() }.getOrNull()
+        }
+        val status = response.status.value
+        val body = bodyText ?: ""
+
+        // 仍然 401（刷新失败或未走刷新）→ 登录态失效，交给上层重新登录；不当作成功返回空串。
+        if (status == 401) {
+            return Result.failure(AuthException(apiErrorMessage(status, body)))
+        }
+
+        when (status) {
+            403 -> {
+                val code = apiErrorCode(body)
+                when (code) {
+                    // 封禁 / 设备不绑定 / 签名不符 / 注册关闭 / 群禁言等 → 业务失败，可读文案
+                    "user_banned", "device_banned", "device_mismatch",
+                    "unauthorized_client", "registration_closed",
+                    "group_muted", "video_disabled", "resource_share_disabled" -> {
+                        if (code == "user_banned" || code == "device_banned") {
+                            // 账号/设备被封：清掉本地凭证，下次进入就是登录页
+                            authManager.clearAuth()
+                        }
+                        return Result.failure(ApiException(status, code, apiErrorMessage(status, body)))
+                    }
+                    else -> return Result.failure(ApiException(status, code, apiErrorMessage(status, body)))
+                }
+            }
+            // 409 唯一冲突 / 413 体积超限 / 429 限流：明确失败，带上服务端文案，不重试
+            409, 413, 429 -> {
+                return Result.failure(ApiException(status, apiErrorCode(body), apiErrorMessage(status, body)))
+            }
         }
 
         // Success
-        bodyText?.let { return Result.success(it) }
-        return try {
-            Result.success(response.bodyAsText())
-        } catch (e: Exception) {
-            Result.failure(e)
+        return Result.success(body)
+    }
+
+    /** 从错误体里取 `code` 字段（§24.1），取不到返回 null。 */
+    private fun apiErrorCode(body: String): String? = runCatching {
+        com.google.gson.JsonParser.parseString(body).asJsonObject.get("code")?.asString
+    }.getOrNull()
+
+    /** 从错误体里取 `error` / `message`，并给常见错误码补一句人话（§24.1）。 */
+    private fun apiErrorMessage(status: Int, body: String): String {
+        val serverMsg = runCatching {
+            val obj = com.google.gson.JsonParser.parseString(body).asJsonObject
+            (obj.get("error") ?: obj.get("message"))?.asString
+        }.getOrNull()
+        val code = apiErrorCode(body)
+        val zh = when (code) {
+            "invalid_credentials" -> "账号或密码错误"
+            "user_banned" -> "账号已被封禁"
+            "device_banned" -> "该设备已被封禁"
+            "unauthorized_client" -> "客户端签名校验未通过，请使用官方签名包"
+            "device_mismatch" -> "设备不匹配"
+            "rate_limited" -> "请求过于频繁，请稍后再试"
+            "registration_closed" -> "注册名额已满"
+            "file_too_large" , "image_too_large" -> "文件体积超出限制"
+            "username_taken", "email_taken", "uid_taken" -> "已被占用"
+            "invalid_session", "missing_session", "bad_signature", "missing_signature" ->
+                "会话已失效，请重新登录"
+            else -> null
         }
+        return zh ?: serverMsg?.takeIf { it.isNotBlank() } ?: "请求失败（HTTP $status）"
     }
 
     // ---- Token Refresh (single-flight) ----
@@ -311,9 +367,14 @@ class ApiClient(
                 contentType(ContentType.Application.Json)
                 setBody(
                     gson.toJson(
+                        // §3.4：identifier 为主，username 作兼容字段；device_* 用于设备封禁与设备列表。
+                        // 未上架、无官方签名，apk_signature 留空（服务端灰度期放行）。
                         mapOf(
+                            "identifier" to username,
                             "username" to username,
                             "password" to password,
+                            "device_id" to DeviceInfo.deviceId(serverConfig.appContext),
+                            "device_name" to DeviceInfo.deviceName(),
                             "platform" to "android",
                             // BUG-20：版本号单一来源（原来这里、设置页、gradle 三处各写各的）
                             "app_version" to com.oldchat.material.BuildConfig.VERSION_NAME
@@ -339,7 +400,8 @@ class ApiClient(
                 }
             }
 
-            Result.failure(AuthException("Login failed: ${response.status.value}"))
+            val errBody = runCatching { response.bodyAsText() }.getOrNull().orEmpty()
+            Result.failure(ApiException(response.status.value, apiErrorCode(errBody), apiErrorMessage(response.status.value, errBody)))
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -521,6 +583,16 @@ class ApiClient(
  * Exception for auth-related errors.
  */
 class AuthException(message: String) : Exception(message)
+
+/**
+ * 带 HTTP 状态与业务错误码（§24.1）的接口异常。
+ * UI 直接展示 [message]，需要区分错误类型时看 [status] / [code]。
+ */
+class ApiException(
+    val status: Int,
+    val code: String?,
+    message: String
+) : Exception(message)
 
 /**
  * Form part data for multipart requests.

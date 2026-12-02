@@ -33,13 +33,18 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      # runner 自带 Android SDK，直接用官方 install 脚本装缺失组件。
+      # （android-actions/setup-android@v3 近期在 runner 上会因预装 cmdline-tools
+      #   版本被判定为 "Wrong version" 而在 `sdkmanager tools` 处退出 1）
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install SDK packages
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools" > /dev/null
+          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "platform-tools" > /dev/null
 
       - name: Gradle cache
         uses: actions/cache@v4
@@ -60,7 +65,9 @@ jobs:
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace --console=plain
 
       - name: Assemble release APK (R8 / ProGuard rules)
-        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace --console=plain
+        # -x lintVitalAnalyzeRelease：该任务要从 Maven 解析 lint 的 detachedConfiguration，
+        # runner 上偶发解析失败（kotlin-stdlib-jdk8），与代码无关；lint 不属于本工作流目标。
+        run: ./gradlew :app:assembleRelease -x lintVitalAnalyzeRelease --no-daemon --stacktrace --console=plain
 
       # 用真 JVM 跑一遍 BC 的 ML-KEM-768：验证 API 可用 + 长度与 enigmaj 抓包一致。
       # 这一步是「加密通话为什么会静默降级 P-256」的回归测试（详见 tools/kem_check/KemCheck.java）。

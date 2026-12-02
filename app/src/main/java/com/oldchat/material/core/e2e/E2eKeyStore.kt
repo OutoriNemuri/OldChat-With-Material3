@@ -12,7 +12,8 @@ import android.util.Base64
  */
 class E2eKeyStore(context: Context) {
 
-    private val prefs = context.getSharedPreferences("e2e_secrets", Context.MODE_PRIVATE)
+    // SEC-02：每对端 32B 共享密钥是 E2E 的全部，绝不能明文落盘
+    private val prefs = com.oldchat.material.core.store.SecurePrefs.get(context, "e2e_secrets")
 
     fun get(peerUid: String): ByteArray? {
         val raw = prefs.getString(peerUid, null) ?: return null

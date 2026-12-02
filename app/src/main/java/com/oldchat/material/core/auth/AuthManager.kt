@@ -17,7 +17,9 @@ class AuthManager(
     private val context: Context,
     private val serverConfig: ServerConfig
 ) {
-    private val prefs: SharedPreferences = context.getSharedPreferences("auth", Context.MODE_PRIVATE)
+    // SEC-02：token / saved_password 走 AES256-GCM 加密存储（首次启动自动迁移旧明文库）
+    private val prefs: SharedPreferences =
+        com.oldchat.material.core.store.SecurePrefs.get(context, "auth")
 
     // Single-flight lock for token refresh
     val refreshLock = Mutex()
