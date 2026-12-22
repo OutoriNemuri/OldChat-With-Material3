@@ -1,3 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">OldChat Material</string>
+    <string name="app_name">OldChat Material Next</string>
+
+    <!-- 下线功能统一弹窗（07-DEPRECATED-FEATURES） -->
+    <string name="deprecated_title">该功能已停止支持</string>
+    <string name="deprecated_body">OldChat Md.Next 只对接旧聊 Next 官方网关。此功能依赖的旧服务端接口已下线，无法继续使用。</string>
+    <string name="deprecated_badge">已停止支持</string>
+    <string name="deprecated_ok">我知道了</string>
+    <string name="deprecated_feature_register">注册</string>
+    <string name="deprecated_feature_password_reset">找回密码</string>
+    <string name="deprecated_feature_profile_edit">修改资料</string>
+    <string name="deprecated_feature_server_settings">服务器地址 / 文件服务器</string>
+    <string name="deprecated_feature_checkin">签到墙</string>
+    <string name="deprecated_feature_scratch_card">刮刮乐</string>
+    <string name="deprecated_feature_sticker_store">表情广场</string>
+    <string name="deprecated_feature_music_square">音乐广场</string>
+    <string name="deprecated_feature_news">极简新闻</string>
+    <string name="deprecated_feature_oldview">OldView</string>
+    <string name="deprecated_feature_report_progress">举报进度</string>
+    <string name="deprecated_feature_public_court">公开法庭</string>
+    <string name="deprecated_feature_cip_center">CIP 小程序</string>
+    <string name="deprecated_feature_e2e_call">加密通话</string>
+    <string name="deprecated_feature_red_packet">发红包</string>
+    <string name="deprecated_feature_message_search">消息搜索</string>
+    <string name="deprecated_feature_friend_delete">删除好友</string>
+    <string name="deprecated_feature_group_manage">群管理</string>
+    <string name="deprecated_feature_report_abuse">举报</string>
+    <string name="deprecated_feature_blacklist">黑名单</string>
+    <string name="deprecated_feature_music_player">音乐播放器</string>
+    <string name="deprecated_feature_app_update_old">旧检查更新</string>
 </resources>
