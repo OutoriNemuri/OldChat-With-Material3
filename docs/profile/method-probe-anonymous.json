@@ -1,0 +1,123 @@
+{
+  "date": "2026-12-12T08:45+08:00",
+  "gateway": "https://oc.mcl0.cn/open/api/rpc",
+  "bootstrap": {
+    "base_url": "http://39.106.204.155",
+    "note": "base_url 不可用：该 IP /open/api/rpc 返回 404，443 不可达。主端点必须用域名 https://oc.mcl0.cn",
+    "backup_urls": [],
+    "announcement": {
+      "id": "Welcome To OCN.",
+      "title": "欢迎来到旧聊 Next",
+      "body": "deizi。",
+      "force": false
+    },
+    "update": {
+      "version_code": 10161,
+      "version_name": "1.1.6",
+      "note": "官方客户端更新信息，第三方仅作提示"
+    },
+    "server_keys": [
+      {
+        "key_id": 1,
+        "active": true,
+        "note": "官方客户端 Noise 握手用，与第三方无关"
+      }
+    ]
+  },
+  "allowed": [
+    "auth.login",
+    "auth.logout",
+    "users.me",
+    "users.get",
+    "users.find",
+    "users.profile",
+    "friends.list",
+    "friends.requests",
+    "friends.request",
+    "friends.respond",
+    "friends.remark",
+    "dialogs.get",
+    "dialogs.setSettings",
+    "chats.openDirect",
+    "chats.getInfo",
+    "chats.createGroup",
+    "chats.join",
+    "chats.leave",
+    "chat.members.diff",
+    "chat.onlineCount",
+    "messages.getHistory",
+    "messages.send",
+    "messages.read",
+    "messages.edit",
+    "messages.delete",
+    "media.check",
+    "media.getUrls",
+    "media.uploadInit",
+    "media.uploadChunk",
+    "media.uploadComplete",
+    "sync.getState",
+    "sync.getDifference",
+    "sync.poll",
+    "moments.feed",
+    "moments.user",
+    "moments.create",
+    "moments.like",
+    "moments.comment",
+    "moments.delete"
+  ],
+  "blocked": [
+    "auth.refresh",
+    "auth.register",
+    "auth.resetPassword",
+    "users.update",
+    "friends.delete",
+    "chats.members",
+    "chats.kick",
+    "chats.setAnnouncement",
+    "messages.search",
+    "media.get",
+    "checkin.do",
+    "checkin.status",
+    "sticker.list",
+    "music.list",
+    "discover.feed",
+    "report.submit",
+    "calls.start"
+  ],
+  "errorSemantics": {
+    "METHOD_NOT_ALLOWED": {
+      "http": 403,
+      "note": "整批被拒，只返回该条；results[].id = 调用 id"
+    },
+    "BATCH_TOO_LARGE": {
+      "http": 400,
+      "note": "id=0，msg=单次批量最多 16 条调用"
+    },
+    "EMPTY_CALLS": {
+      "http": 400,
+      "note": "id=0"
+    },
+    "BAD_PARAMS": {
+      "http": 400,
+      "note": "例：media.getUrls 缺少有效的 items（参数校验先于 token 校验）"
+    },
+    "UNAUTHORIZED": {
+      "http": 200,
+      "note": "无 msg 字段"
+    },
+    "INVALID_CREDENTIALS": {
+      "http": 200,
+      "note": "auth.login 空参数即返回，不泄露账号存在性"
+    }
+  },
+  "updateApi": {
+    "GET /clients/api/update?slug=probe&current_code=1": {
+      "http": 404,
+      "body": {
+        "code": "NOT_FOUND",
+        "error": "未找到已上架的第三方客户端",
+        "ok": false
+      }
+    }
+  }
+}
