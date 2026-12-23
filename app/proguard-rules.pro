@@ -22,3 +22,6 @@
 # 保留行号便于崩溃定位（不保留 SourceFile 以外的敏感信息）
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+
+# Tink / security-crypto 编译期注解（运行时不需要）
+-dontwarn com.google.errorprone.annotations.**
