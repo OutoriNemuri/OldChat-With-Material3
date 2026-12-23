@@ -51,7 +51,7 @@ class AppContainer(private val app: Application) {
     val rpc = RpcClient(http, { sessionStore.token }, backoff = backoff)
     val bootstrap = BootstrapClient(http)
     val settings = SettingsStore(app)
-    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _userSession = MutableStateFlow<UserSession?>(null)
     val userSession: StateFlow<UserSession?> = _userSession

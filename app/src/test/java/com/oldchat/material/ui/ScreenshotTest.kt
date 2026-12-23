@@ -150,7 +150,7 @@ class ScreenshotTest {
         seq = seq,
         senderId = senderId,
         randomId = seq * 17,
-        type = 0,
+        type = 1,
         body = body,
         mediaId = null,
         replySeq = null,
