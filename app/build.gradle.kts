@@ -18,8 +18,8 @@ android {
         applicationId = "com.oldchat.material"
         minSdk = 24
         targetSdk = 36
-        versionCode = 4000
-        versionName = "3.0.0"
+        versionCode = 4001
+        versionName = "3.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

@@ -18,7 +18,7 @@ sealed interface OcError {
         is FloodWait -> "请求过于频繁，请 $seconds 秒后重试"
         is Gateway -> msg?.takeIf { it.isNotBlank() } ?: localText(err)
         is Method -> msg?.takeIf { it.isNotBlank() } ?: localText(err)
-        is Transport -> "连接服务器失败，请稍后重试"
+        is Transport -> if (message == "响应解析失败") "服务器响应格式异常，请更新客户端后重试" else "连接服务器失败，请稍后重试"
     }
 
     companion object {

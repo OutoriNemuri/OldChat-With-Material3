@@ -2,6 +2,7 @@ package com.oldchat.material.core.model
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 // ---------- 用户 ----------
@@ -40,7 +41,7 @@ data class LoginResult(
     @SerialName("auto_accept_group_invite") val autoAcceptGroupInvite: Boolean = false,
     @SerialName("checked_in_today") val checkedInToday: Boolean = false,
     @SerialName("checkin_streak") val checkinStreak: Int = 0,
-    @SerialName("checkin_days") val checkinDays: Int = 0,
+    @SerialName("checkin_days") val checkinDays: JsonElement? = null,
     @SerialName("show_checkin_streak") val showCheckinStreak: Boolean = false,
     @SerialName("scratch_remaining") val scratchRemaining: Int = 0,
     val reviewer: Boolean = false,
@@ -57,7 +58,7 @@ data class MeResult(
     @SerialName("auto_accept_group_invite") val autoAcceptGroupInvite: Boolean = false,
     @SerialName("checked_in_today") val checkedInToday: Boolean = false,
     @SerialName("checkin_streak") val checkinStreak: Int = 0,
-    @SerialName("checkin_days") val checkinDays: Int = 0,
+    @SerialName("checkin_days") val checkinDays: JsonElement? = null,
 )
 
 @Serializable
