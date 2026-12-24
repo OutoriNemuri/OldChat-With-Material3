@@ -101,7 +101,7 @@ class MessageRepository(
 
     /** upsert 规则（04 §3）：edit_ver 不回退；deleted 是终态 */
     suspend fun upsertMessages(chatId: Long, messages: List<MessageDto>) {
-        val normalized = messages.filter { it.seq > 0 }.map { it.copy(chatId = if (it.chatId > 0) it.chatId else chatId) }
+        val normalized = messages.filter { it.seq > 0 }.map { it.normalized(chatId) }
         if (normalized.isEmpty()) return
         val existing = messageDao.bySeqs(chatId, normalized.map { it.seq }).associateBy { it.seq }
         val merged = normalized.map { dto ->
@@ -134,7 +134,8 @@ class MessageRepository(
         if (top <= 0) return
         val params = buildJsonObject {
             put("chat_id", chatId)
-            put("max_seq", top)
+            // 官方客户端固定发送 2^62-1，服务端直接把 read_seq 抬到会话 top_seq
+            put("max_seq", 4611686018427387903L)
         }
         when (val res = rpc.call("messages.read", params, ReadResult.serializer())) {
             is RpcOutcome.Ok -> {
@@ -188,9 +189,16 @@ class MessageRepository(
     companion object {
         fun previewOf(m: MessageDto, fallback: String = ""): String = when (m.type) {
             1 -> {
-                val el = runCatching { AppJson.parseToJsonElement(m.body) }.getOrNull()
-                val text = ((el as? kotlinx.serialization.json.JsonObject)?.get("text") as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
-                text ?: m.body
+                val trimmed = m.body.trim()
+                if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+                    val obj = runCatching { AppJson.parseToJsonElement(trimmed) as? kotlinx.serialization.json.JsonObject }.getOrNull()
+                    val text = (obj?.get("text") as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+                    when {
+                        !text.isNullOrBlank() -> text
+                        obj?.containsKey("quote") == true -> "[回复]"
+                        else -> m.body
+                    }
+                } else m.body
             }
             2 -> "[图片]"
             3 -> "[语音]"

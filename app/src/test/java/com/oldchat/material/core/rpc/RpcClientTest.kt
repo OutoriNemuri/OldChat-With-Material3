@@ -1,6 +1,5 @@
 package com.oldchat.material.core.rpc
 
-import com.oldchat.material.core.net.HttpEngine
 import com.oldchat.material.core.net.RawResponse
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -10,19 +9,17 @@ import java.io.IOException
 
 class RpcClientTest {
 
-    private class FakeHttp(var response: RawResponse?, val fail: Boolean = false) : HttpEngine {
+    private class FakeHttp(var response: RawResponse?, val fail: Boolean = false) : RpcTransport {
         var lastBody: String? = null
-        override suspend fun postJson(url: String, body: String, timeoutMs: Long): RawResponse {
-            lastBody = body
+        override suspend fun execute(jsonPayload: String, timeoutMs: Long): RawResponse {
+            lastBody = jsonPayload
             if (fail) throw IOException("boom")
             return response!!
         }
-
-        override suspend fun get(url: String, timeoutMs: Long): RawResponse = error("unused")
     }
 
-    private fun client(http: HttpEngine, token: String = "tok") = RpcClient(
-        http = http,
+    private fun client(http: RpcTransport, token: String = "tok") = RpcClient(
+        transport = http,
         tokenProvider = { token },
         bucket = TokenBucket(ratePerSec = 1000.0, capacity = 1000.0),
     )
@@ -92,14 +89,12 @@ class RpcClientTest {
     @Test
     fun `batch splits over 16 calls`() = runTest {
         var calls = 0
-        val engine = object : HttpEngine {
-            override suspend fun postJson(url: String, body: String, timeoutMs: Long): RawResponse {
+        val engine = object : RpcTransport {
+            override suspend fun execute(jsonPayload: String, timeoutMs: Long): RawResponse {
                 calls += 1
-                val ids = Regex("\"id\":(\\d+)").findAll(body).map { it.groupValues[1] }.joinToString(",") { """{"id":$it,"ok":true,"r":{}}""" }
+                val ids = Regex("\"id\":(\\d+)").findAll(jsonPayload).map { it.groupValues[1] }.joinToString(",") { """{"id":$it,"ok":true,"r":{}}""" }
                 return RawResponse(200, "application/json", null, """{"results":[$ids]}""")
             }
-
-            override suspend fun get(url: String, timeoutMs: Long): RawResponse = error("unused")
         }
         val list = (1..33).map { RpcCall(it, "users.get") }
         val results = client(engine).batch(list)

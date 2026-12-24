@@ -62,7 +62,7 @@ class SessionStore(context: Context) {
 
     fun saveLogin(res: LoginResult) {
         prefs.edit()
-            .putString(KEY_TOKEN, res.token)
+            .putString(KEY_TOKEN, res.effectiveToken)
             .putLong(KEY_USER_ID, res.user.userId)
             .putString(KEY_USER, AppJson.encodeToString(res.user))
             .putLong(KEY_PTS, res.pts)

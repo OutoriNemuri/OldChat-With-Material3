@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 安全基线：默认只允许 HTTPS；仅 debug 构建可放行本机调试地址 -->
+<!-- 官方客户端 v3 线路为明文 HTTP + Noise_NK 应用层加密帧（逆向报告 §4），因此必须放行明文；
+     HTTPS 仍使用系统 CA 校验。业务机密性由 Noise 帧端到端保护。 -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false">
+    <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>

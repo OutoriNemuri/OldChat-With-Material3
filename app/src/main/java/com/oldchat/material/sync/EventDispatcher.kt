@@ -40,10 +40,12 @@ class EventDispatcher(
         val chatId = event.chatId.takeIf { it > 0 } ?: payload.long("chat_id") ?: 0L
         when (event.kind) {
             1 -> {
-                // 私聊新消息：payload 为完整 Message
-                val dto = runCatching { AppJson.decodeFromJsonElement(MessageDto.serializer(), payload) }.getOrNull() ?: return
-                val cid = if (dto.chatId > 0) dto.chatId else chatId
+                // v3：payload = { message: {...V3 消息...}, ... }；兼容旧版 payload 直接是消息对象
+                val msgObj = (payload["message"] as? JsonObject) ?: payload
+                val raw = runCatching { AppJson.decodeFromJsonElement(MessageDto.serializer(), msgObj) }.getOrNull() ?: return
+                val cid = raw.chatId.takeIf { it > 0 } ?: chatId
                 if (cid <= 0) return
+                val dto = raw.normalized(cid)
                 messageRepo.upsertMessages(cid, listOf(dto))
                 val chat = chatDao.get(cid)
                 if (chat != null) {
@@ -60,13 +62,17 @@ class EventDispatcher(
                 onNewMessage(dto.copy(chatId = cid))
             }
             2 -> {
-                // 收件箱已读：{read_seq}
-                val readSeq = payload.long("read_seq") ?: return
-                if (chatId > 0) dialogRepo.markReadLocal(chatId, readSeq)
+                // v3：payload = {chat_id} 清空该会话未读；兼容旧版 {read_seq}
+                if (chatId > 0) {
+                    val readSeq = payload.long("read_seq")
+                        ?: chatDao.get(chatId)?.let { maxOf(it.readSeq, it.topSeq) }
+                        ?: return
+                    dialogRepo.markReadLocal(chatId, readSeq)
+                }
             }
             3 -> {
-                // 对方已读回执：{outbox_read_seq}
-                val seq = payload.long("outbox_read_seq") ?: return
+                // v3：payload = {chat_id, read_seq} 自己发出消息的已读位置推进；兼容 outbox_read_seq
+                val seq = payload.long("read_seq") ?: payload.long("outbox_read_seq") ?: return
                 if (chatId > 0) dialogRepo.updateOutboxRead(chatId, seq)
             }
             4 -> {

@@ -22,9 +22,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import java.io.File
@@ -184,11 +187,12 @@ class MediaRepository(
         if (file.length() > 50 * 1024 * 1024) {
             return@withContext RpcOutcome.Err(com.oldchat.material.core.rpc.OcError.Method("INVALID_FILE_SIZE"))
         }
-        val sha256 = sha256Hex(file)
+        val (md5, sha256) = digestHex(file)
         val size = file.length()
-        // 1. 秒传检查
+        // 1. 秒传检查（v3：md5 + sha256 + size）
         val checkParams = buildJsonObject {
             put("sha256", sha256)
+            put("md5", md5)
             put("size", size)
         }
         val check = rpc.call("media.check", checkParams, MediaCheckResult.serializer())
@@ -197,17 +201,18 @@ class MediaRepository(
             return@withContext RpcOutcome.Ok(check.value.mediaId)
         }
         if (check is RpcOutcome.Err && check.error is com.oldchat.material.core.rpc.OcError.Unauthorized) return@withContext check
-        // 2. 初始化
+
+        // 2. 初始化：优先申请直传（accept_put=true）
         val initParams = buildJsonObject {
+            put("md5", md5)
             put("sha256", sha256)
             put("size", size)
             put("mime", mime)
             put("filename", filename)
-            put("transport", "proxy")
             put("accept_put", true)
         }
         val init = rpc.call("media.uploadInit", initParams, UploadInitResult.serializer())
-        val initValue = when (init) {
+        var initValue = when (init) {
             is RpcOutcome.Ok -> init.value
             is RpcOutcome.Err -> return@withContext init
         }
@@ -215,9 +220,57 @@ class MediaRepository(
             cacheUploaded(file, initValue.mediaId)
             return@withContext RpcOutcome.Ok(initValue.mediaId)
         }
-        val uploadId = initValue.uploadId
+
+        // 3a. 直传：PUT/POST 到 put_url 并附带 put_headers（不再 base64 分片）
+        var uploadId = initValue.uploadId
+        if (initValue.putUrl.isNotBlank() && initValue.mode != "proxy") {
+            val method = initValue.uploadMethod.ifBlank { "PUT" }
+            val direct = runCatching {
+                http.uploadFile(
+                    url = initValue.putUrl,
+                    method = method,
+                    file = file,
+                    mime = mime,
+                    headers = initValue.putHeaders.orEmpty(),
+                    timeoutMs = 120_000L,
+                )
+            }.getOrNull()
+            if (direct != null && direct.status in 200..299 && uploadId.isNotBlank()) {
+                return@withContext completeUpload(file, uploadId, width, height, duration)
+            }
+            if (direct != null && direct.status in 200..299 && initValue.mediaId > 0) {
+                cacheUploaded(file, initValue.mediaId)
+                return@withContext RpcOutcome.Ok(initValue.mediaId)
+            }
+            Log.w(TAG, "direct upload failed(status=${direct?.status}); fallback to proxy")
+        }
+
+        // 3b. 代理分片回退：transport=proxy 重新 uploadInit
+        if (uploadId.isBlank() || initValue.putUrl.isNotBlank()) {
+            val proxyParams = buildJsonObject {
+                put("md5", md5)
+                put("sha256", sha256)
+                put("size", size)
+                put("mime", mime)
+                put("filename", filename)
+                put("transport", "proxy")
+                put("accept_put", false)
+            }
+            when (val proxyInit = rpc.call("media.uploadInit", proxyParams, UploadInitResult.serializer())) {
+                is RpcOutcome.Ok -> {
+                    initValue = proxyInit.value
+                    if (initValue.exists && initValue.mediaId > 0) {
+                        cacheUploaded(file, initValue.mediaId)
+                        return@withContext RpcOutcome.Ok(initValue.mediaId)
+                    }
+                    if (initValue.uploadId.isNotBlank()) uploadId = initValue.uploadId
+                }
+                is RpcOutcome.Err -> return@withContext proxyInit
+            }
+        }
         if (uploadId.isBlank()) return@withContext RpcOutcome.Err(com.oldchat.material.core.rpc.OcError.Transport("uploadInit 未返回 upload_id"))
-        // 3. 分片：原始字节 ≤ 512 KiB/片，一片一请求（绝不并批）
+
+        // 4. 分片：原始字节 ≤ 512 KiB/片，一片一请求（绝不并批）
         var offset = 0L
         val bytes = file.readBytes()
         while (offset < size) {
@@ -229,22 +282,31 @@ class MediaRepository(
                 put("offset", offset)
                 put("data_b64", b64)
             }
-            val chunkRes = rpc.call("media.uploadChunk", chunkParams, UploadChunkResult.serializer(), RpcClient.UPLOAD_TIMEOUT_MS)
-            val next = when (chunkRes) {
-                is RpcOutcome.Ok -> chunkRes.value.nextOffset
+            val chunkRes = rpc.callRaw("media.uploadChunk", chunkParams, RpcClient.UPLOAD_TIMEOUT_MS)
+            val raw = when (chunkRes) {
+                is RpcOutcome.Ok -> chunkRes.value
                 is RpcOutcome.Err -> return@withContext chunkRes
             }
+            val newUploadId = (raw["upload_id"] as? JsonPrimitive)?.contentOrNull
+            if (!newUploadId.isNullOrBlank()) uploadId = newUploadId
+            val next = (raw["next_offset"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
+                ?: (raw["offset"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()?.let { it + chunk.size }
+                ?: raw["uploaded"]?.jsonPrimitive?.content?.toLongOrNull()
+                ?: (offset + chunk.size)
             if (next <= offset) return@withContext RpcOutcome.Err(com.oldchat.material.core.rpc.OcError.Transport("分片上传未前进"))
             offset = next
         }
-        // 4. 完成
+        return@withContext completeUpload(file, uploadId, width, height, duration)
+    }
+
+    private suspend fun completeUpload(file: File, uploadId: String, width: Int, height: Int, duration: Long): RpcOutcome<Long> {
         val completeParams = buildJsonObject {
             put("upload_id", uploadId)
             put("width", width)
             put("height", height)
             put("duration", duration)
         }
-        return@withContext when (val done = rpc.call("media.uploadComplete", completeParams, UploadCompleteResult.serializer(), RpcClient.UPLOAD_TIMEOUT_MS)) {
+        return when (val done = rpc.call("media.uploadComplete", completeParams, UploadCompleteResult.serializer(), RpcClient.UPLOAD_TIMEOUT_MS)) {
             is RpcOutcome.Ok -> {
                 val mediaId = done.value.mediaId
                 if (mediaId > 0) cacheUploaded(file, mediaId)
@@ -274,17 +336,20 @@ class MediaRepository(
         }
     }
 
-    private fun sha256Hex(file: File): String {
-        val md = MessageDigest.getInstance("SHA-256")
+    private fun digestHex(file: File): Pair<String, String> {
+        val md5 = MessageDigest.getInstance("MD5")
+        val sha256 = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
             val buf = ByteArray(64 * 1024)
             while (true) {
                 val n = input.read(buf)
                 if (n <= 0) break
-                md.update(buf, 0, n)
+                md5.update(buf, 0, n)
+                sha256.update(buf, 0, n)
             }
         }
-        return md.digest().joinToString("") { "%02x".format(it) }
+        return md5.digest().joinToString("") { "%02x".format(it) } to
+            sha256.digest().joinToString("") { "%02x".format(it) }
     }
 
     companion object {

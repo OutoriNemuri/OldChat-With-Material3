@@ -54,7 +54,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.oldchat.material.AppContainer
-import com.oldchat.material.core.GATEWAY_BASE
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -224,7 +223,7 @@ fun LoginScreen(container: AppContainer) {
 
                 Spacer(Modifier.height(28.dp))
                 Text(
-                    "网关：$GATEWAY_BASE",
+                    "官方 v3 网关 · Noise 端到端加密",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,

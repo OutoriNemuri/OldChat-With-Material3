@@ -3,6 +3,7 @@ package com.oldchat.material
 import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.os.Build
 import android.os.Bundle
 import androidx.room.Room
 import com.oldchat.material.core.AppJson
@@ -10,8 +11,11 @@ import com.oldchat.material.core.model.AnnouncementDto
 import com.oldchat.material.core.model.LoginResult
 import com.oldchat.material.core.model.MessageDto
 import com.oldchat.material.core.model.UpdateDto
+import com.oldchat.material.core.CLIENT_VERSION
 import com.oldchat.material.core.net.BootstrapClient
+import com.oldchat.material.core.net.EndpointConfig
 import com.oldchat.material.core.net.OkHttpEngine
+import com.oldchat.material.core.net.V3Transport
 import com.oldchat.material.core.notify.NotificationHelper
 import com.oldchat.material.core.rpc.Backoff
 import com.oldchat.material.core.rpc.OcError
@@ -46,10 +50,12 @@ class AppContainer(private val app: Application) {
 
     val json = AppJson
     val http = OkHttpEngine()
+    val endpoints = EndpointConfig(app)
     val sessionStore = SessionStore(app)
     val backoff = Backoff()
-    val rpc = RpcClient(http, { sessionStore.token }, backoff = backoff)
-    val bootstrap = BootstrapClient(http)
+    val transport = V3Transport(http, endpoints)
+    val rpc = RpcClient(transport, { sessionStore.token }, backoff = backoff)
+    val bootstrap = BootstrapClient(http, endpoints)
     val settings = SettingsStore(app)
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -88,11 +94,14 @@ class AppContainer(private val app: Application) {
         val params = buildJsonObject {
             put("username", username.trim())
             put("password", password)
+            put("model", Build.MODEL.ifBlank { "Android" })
+            put("os_version", "Android ${Build.VERSION.RELEASE}")
+            put("client_version", CLIENT_VERSION)
         }
         return when (val res = rpc.call("auth.login", params, LoginResult.serializer())) {
             is RpcOutcome.Ok -> {
                 val value = res.value
-                if (value.token.isBlank() || value.user.userId <= 0L) {
+                if (value.effectiveToken.isBlank() || value.user.userId <= 0L) {
                     OcError.Transport("登录响应异常")
                 } else {
                     sessionStore.saveLogin(value)
@@ -114,7 +123,7 @@ class AppContainer(private val app: Application) {
         val dialogRepo = DialogRepository(db.chatDao(), db.chatMemberDao(), db.kvDao(), rpc, userRepo)
         val messageRepo = MessageRepository(db, rpc, userRepo, dialogRepo)
         val friendRepo = FriendRepository(db.kvDao(), rpc, userRepo)
-        val momentRepo = MomentRepository(db.momentDao(), rpc, userRepo)
+        val momentRepo = MomentRepository(db.momentDao(), rpc, userRepo, sessionStore)
         val mediaRepo = MediaRepository(app, db.mediaDao(), rpc, http, scope)
         val outbox = OutboxSender(db, rpc, sessionStore, scope) {
             appScope.launch { logout(silent = true) }
@@ -126,6 +135,7 @@ class AppContainer(private val app: Application) {
             dialogRepo = dialogRepo,
             messageRepo = messageRepo,
             userRepo = userRepo,
+            transport = transport,
             scope = appScope,
             onUnauthorized = { appScope.launch { logout(silent = true) } },
             onNewMessage = { dto -> handleIncoming(dto) },
@@ -227,7 +237,9 @@ class AppContainer(private val app: Application) {
     }
 
     private suspend fun refreshBootstrap() {
+        val oldBase = endpoints.baseUrl
         val info = bootstrap.fetch() ?: return
+        if (oldBase != endpoints.baseUrl) transport.resetSession()
         val announcement = info.announcement
         if (announcement != null && announcement.id.isNotBlank() && announcement.id != settings.state.value.seenAnnouncementId) {
             _announcement.value = announcement

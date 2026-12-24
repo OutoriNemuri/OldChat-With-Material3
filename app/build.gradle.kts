@@ -1,4 +1,4 @@
-// OldChat Material Next — 3.x（仅对接旧聊 Next 官方开放网关 /open/api/rpc）
+// OldChat Material Next — 3.1.x（对接旧聊 Next 官方客户端 v3 Noise 加密协议）
 import java.util.Properties
 
 plugins {
@@ -18,8 +18,8 @@ android {
         applicationId = "com.oldchat.material"
         minSdk = 24
         targetSdk = 36
-        versionCode = 4001
-        versionName = "3.0.1"
+        versionCode = 4100
+        versionName = "3.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -127,6 +127,7 @@ dependencies {
     // 网络：OkHttp + kotlinx.serialization（wire 层）
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.bcprov)
 
     // 设置项
     implementation(libs.androidx.datastore.preferences)

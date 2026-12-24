@@ -2,10 +2,7 @@ package com.oldchat.material.core.rpc
 
 import android.util.Log
 import com.oldchat.material.core.AppJson
-import com.oldchat.material.core.GATEWAY_BASE
 import com.oldchat.material.core.MAX_BATCH_CALLS
-import com.oldchat.material.core.RPC_PATH
-import com.oldchat.material.core.net.HttpEngine
 import com.oldchat.material.core.net.RawResponse
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.json.JsonArray
@@ -34,17 +31,16 @@ data class RpcCall(
 }
 
 /**
- * 旧聊 Next 开放网关客户端（02-RPC-PROTOCOL）。
+ * 旧聊 Next RPC 客户端（官方 v3 批量 JSON-RPC 协议，逆向报告 §5）。
  *
  * 唯一负责：信封构造、批量切分（≤16）、id 对账、HTTP 状态码 → OcError 翻译、
- * 令牌桶限流、FloodWait 全局暂停、日志脱敏。不缓存业务数据、不写 Room。
+ * 令牌桶限流、FloodWait 全局暂停、日志脱敏。加密传输由 [RpcTransport]（V3Transport）负责。
  */
 class RpcClient(
-    private val http: HttpEngine,
+    private val transport: RpcTransport,
     private val tokenProvider: () -> String,
     val bucket: TokenBucket = TokenBucket(),
     val backoff: Backoff = Backoff(),
-    private val baseUrlProvider: () -> String = { GATEWAY_BASE },
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     /** 会话失效回调（由 AppContainer 注入：清 token、停同步、回登录页） */
@@ -104,7 +100,7 @@ class RpcClient(
         totalRequests += 1
         val started = nowMs()
         val raw: RawResponse = try {
-            http.postJson(baseUrlProvider() + RPC_PATH, payload, timeoutMs)
+            transport.execute(payload, timeoutMs)
         } catch (e: IOException) {
             lastError = "IO:${e.javaClass.simpleName}"
             Log.w(TAG, "rpc transport error (${calls.size} calls): ${e.javaClass.simpleName}")

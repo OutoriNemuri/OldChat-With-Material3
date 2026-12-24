@@ -45,7 +45,7 @@ class FriendRepository(
     suspend fun refreshFriends(): RpcOutcome<Unit> {
         val res = rpc.call("friends.list", RpcClient.empty(), FriendsResult.serializer())
         if (res is RpcOutcome.Ok) {
-            val list = res.value.friends.orEmpty()
+            val list = res.value.friends.orEmpty().map { it.normalized() }
             _friends.value = list
             userRepo.upsertUsers(list.map { it.user })
             kvDao.put(KvMetaEntity(KEY_FRIENDS, AppJson.encodeToString(list)))
@@ -57,7 +57,7 @@ class FriendRepository(
     suspend fun refreshRequests(): RpcOutcome<Unit> {
         val res = rpc.call("friends.requests", RpcClient.empty(), RequestsResult.serializer())
         if (res is RpcOutcome.Ok) {
-            val list = res.value.requests.orEmpty()
+            val list = res.value.requests.orEmpty().map { it.normalized() }
             _requests.value = list
             userRepo.upsertUsers(list.map { it.fromUser })
             kvDao.put(KvMetaEntity(KEY_REQUESTS, AppJson.encodeToString(list)))

@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.room.withTransaction
 import com.oldchat.material.core.AppJson
 import com.oldchat.material.core.model.MessageDto
+import com.oldchat.material.core.model.OfficialQuota
 import com.oldchat.material.core.model.SendResult
 import com.oldchat.material.core.rpc.OcError
 import com.oldchat.material.core.rpc.RpcClient
@@ -27,6 +28,7 @@ import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
@@ -171,26 +173,45 @@ class OutboxSender(
         }
         // 发送中
         outboxDao.update(item.copy(state = "sending"))
-        val res = rpc.call("messages.send", params, SendResult.serializer(), RpcClient.UPLOAD_TIMEOUT_MS)
+        val res = rpc.callRaw("messages.send", params, RpcClient.UPLOAD_TIMEOUT_MS)
         when (res) {
             is RpcOutcome.Ok -> {
-                val value = res.value
+                val raw = res.value
                 val type = params["type"]?.jsonPrimitive?.intOrNull ?: 1
                 val body = params["body"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val mediaId = params["media_id"]?.jsonPrimitive?.longOrNull
                 val replySeq = params["reply_seq"]?.jsonPrimitive?.longOrNull
-                val real = value.message ?: MessageDto(
-                    chatId = item.chatId,
-                    seq = value.seq,
-                    senderId = session.userId,
-                    randomId = item.randomId ?: 0L,
-                    type = type,
-                    body = body,
-                    mediaId = mediaId,
-                    replySeq = replySeq,
-                    editVer = 1,
-                    createdAt = if (value.createdAt > 0) value.createdAt else System.currentTimeMillis(),
-                )
+                // v3 成功时 r 直接是消息对象（也兼容 {message:{...}, seq, created_at, official_quota} 旧 envelope）
+                val msgObj = (raw["message"] as? JsonObject) ?: raw
+                val parsed = runCatching {
+                    AppJson.decodeFromJsonElement(MessageDto.serializer(), msgObj)
+                }.getOrNull()
+                val fallbackSeq = raw["seq"]?.jsonPrimitive?.longOrNull ?: parsed?.seq ?: 0L
+                val fallbackCreated = raw["created_at"]?.jsonPrimitive?.longOrNull ?: parsed?.createdAt ?: 0L
+                val fallbackId = runCatching {
+                    (raw["id"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
+                }.getOrNull() ?: 0L
+                val real = (parsed ?: MessageDto(chatId = item.chatId, seq = fallbackSeq)).normalized(item.chatId).let { m ->
+                    m.copy(
+                        seq = m.seq.takeIf { it > 0 } ?: fallbackSeq,
+                        senderId = m.senderId.takeIf { it > 0 } ?: session.userId,
+                        randomId = m.randomId.takeIf { it > 0 } ?: (item.randomId ?: 0L),
+                        type = if (m.type > 0) m.type else type,
+                        body = m.body.ifEmpty { body },
+                        mediaId = m.mediaId ?: mediaId,
+                        replySeq = m.replySeq ?: replySeq,
+                        createdAt = m.createdAt.takeIf { it > 0 } ?: if (fallbackCreated > 0) fallbackCreated else System.currentTimeMillis(),
+                    )
+                }.let { m -> if (m.seq <= 0 && fallbackId > 0) m.copy(seq = fallbackId) else m }
+                if (real.seq <= 0) {
+                    // 服务端应答缺少 seq（异常响应），按可重试处理
+                    val attempts = item.attempts + 1
+                    outboxDao.update(item.copy(state = "pending", attempts = attempts, nextRetryAtMs = System.currentTimeMillis() + rpc.backoff.delayMs(attempts - 1)))
+                    return
+                }
+                val quota = (raw["official_quota"] as? JsonObject)?.let {
+                    runCatching { AppJson.decodeFromJsonElement(OfficialQuota.serializer(), it) }.getOrNull()
+                }
                 db.withTransaction {
                     messageDao.delete(item.chatId, -item.id)
                     messageDao.upsertAll(listOf(real.copy(chatId = item.chatId).toEntity(0)))
@@ -204,7 +225,7 @@ class OutboxSender(
                         )
                     }
                     outboxDao.delete(item.id)
-                    value.officialQuota?.let { q ->
+                    quota?.let { q ->
                         chatDao.updateQuota(item.chatId, q.limit, q.used, q.remaining, q.dayKey)
                     }
                 }

@@ -57,6 +57,12 @@ fun DialogDto.toEntity(existing: ChatEntity? = null): ChatEntity {
     val extAvatar = ext?.get("avatar_url")?.jsonPrimitive?.contentOrNull
     val extAnnouncement = ext?.get("announcement")?.jsonPrimitive?.contentOrNull
     val extOfficial = ext?.get("is_official")?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull()
+    val extAnnouncementMode = ext?.get("announcement_mode")?.jsonPrimitive?.contentOrNull
+    val extAnnouncementUpdated = ext?.get("announcement_updated_at")?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+    val extGlobalMute = ext?.get("global_mute")?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull()
+    val extJoinApproval = ext?.get("join_approval")?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull()
+    val extDiscoverable = ext?.get("discoverable")?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull()
+    val extMuted = ext?.get("muted")?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull()
     return ChatEntity(
         chatId = chatId,
         type = if (type == 0) existing?.type ?: 1 else type,
@@ -72,18 +78,18 @@ fun DialogDto.toEntity(existing: ChatEntity? = null): ChatEntity {
         avatarUrl = avatarUrl.ifBlank { extAvatar ?: existing?.avatarUrl.orEmpty() },
         peerUserId = if (peerUserId > 0) peerUserId else existing?.peerUserId ?: 0,
         pinned = pinned,
-        muted = muted,
+        muted = muted || extMuted == true,
         muteUntil = maxOf(muteUntil, mutedUntil),
         folded = folded,
         role = if (role > 0) role else existing?.role ?: 1,
         groupNick = groupNick.ifBlank { existing?.groupNick.orEmpty() },
         announcement = announcement.ifBlank { extAnnouncement ?: existing?.announcement.orEmpty() },
-        announcementMode = announcementMode.ifBlank { existing?.announcementMode.orEmpty() },
-        announcementUpdatedAt = if (announcementUpdatedAt > 0) announcementUpdatedAt else existing?.announcementUpdatedAt ?: 0,
+        announcementMode = announcementMode.ifBlank { extAnnouncementMode ?: existing?.announcementMode.orEmpty() },
+        announcementUpdatedAt = if (announcementUpdatedAt > 0) announcementUpdatedAt else (extAnnouncementUpdated ?: existing?.announcementUpdatedAt ?: 0),
         membersVer = if (membersVer > 0) membersVer else existing?.membersVer ?: 0,
         memberCount = if (memberCount > 0) memberCount else existing?.memberCount ?: 0,
-        globalMute = globalMute,
-        joinApproval = joinApproval,
+        globalMute = globalMute || extGlobalMute == true,
+        joinApproval = joinApproval || extJoinApproval == true,
         isOfficial = isOfficial || (extOfficial == true) || existing?.isOfficial == true,
         left = existing?.left ?: false,
         officialQuotaLimit = existing?.officialQuotaLimit ?: 0,
@@ -93,21 +99,24 @@ fun DialogDto.toEntity(existing: ChatEntity? = null): ChatEntity {
     )
 }
 
-fun MessageDto.toEntity(state: Int = 0) = MessageEntity(
-    chatId = chatId,
-    seq = seq,
-    senderId = senderId,
-    randomId = randomId,
-    type = type,
-    body = body,
-    mediaId = mediaId,
-    replySeq = replySeq,
-    editVer = editVer,
-    deleted = deleted,
-    extJson = ext?.toString(),
-    createdAt = createdAt,
-    state = state,
-)
+fun MessageDto.toEntity(state: Int = 0): MessageEntity {
+    val dto = normalized()
+    return MessageEntity(
+        chatId = dto.chatId,
+        seq = dto.seq,
+        senderId = dto.senderId,
+        randomId = dto.randomId,
+        type = dto.type,
+        body = dto.body,
+        mediaId = dto.mediaId,
+        replySeq = dto.replySeq,
+        editVer = dto.editVer,
+        deleted = dto.deleted,
+        extJson = dto.ext?.toString(),
+        createdAt = dto.createdAt,
+        state = state,
+    )
+}
 
 fun PublicChatMember.toEntity(chatId: Long, profileVer: Int = 0) = ChatMemberEntity(
     chatId = chatId,
@@ -138,15 +147,21 @@ fun MomentEntity.author() = runCatching { AppJson.decodeFromString<PublicUser>(a
 
 fun MomentEntity.mediaIds(): List<Long> = runCatching { AppJson.decodeFromString<List<Long>>(mediaIdsJson) }.getOrDefault(emptyList())
 
-fun MomentCommentDto.toEntity() = MomentCommentEntity(
-    momentId = momentId,
-    id = id,
-    authorId = author.userId,
-    authorJson = AppJson.encodeToString(author),
-    replyToUserId = replyToUserId,
-    body = body,
-    createdAt = createdAt,
-)
+fun MomentCommentDto.toEntity(): MomentCommentEntity {
+    val effectiveAuthor = if (author.userId > 0) author else PublicUser(
+        userId = userId,
+        nickname = authorName,
+    )
+    return MomentCommentEntity(
+        momentId = momentId,
+        id = id,
+        authorId = effectiveAuthor.userId,
+        authorJson = AppJson.encodeToString(effectiveAuthor),
+        replyToUserId = replyToUserId,
+        body = body,
+        createdAt = createdAt,
+    )
+}
 
 fun MomentCommentEntity.author() = runCatching { AppJson.decodeFromString<PublicUser>(authorJson) }.getOrDefault(PublicUser(userId = authorId))
 

@@ -139,7 +139,7 @@ class DialogRepository(
                         memberDao.upsertAll(members.map { it.toEntity(chatId, verByUser[it.userId] ?: 0) })
                         totalNew += members.size
                     }
-                    if (value.nextVer > 0) sinceVer = value.nextVer
+                    if (value.effectiveVer > 0) sinceVer = value.effectiveVer
                     val activeCount = memberDao.getByChat(chatId).count { !it.left }
                     chatDao.updateMembersMeta(chatId, sinceVer, activeCount)
                     if (!value.hasMore || value.members.isNullOrEmpty()) {
@@ -180,11 +180,35 @@ class DialogRepository(
             put("title", title)
             put("member_ids", kotlinx.serialization.json.JsonArray(memberIds.map { kotlinx.serialization.json.JsonPrimitive(it) }))
         }
-        return when (val res = rpc.call("chats.createGroup", params, OpenDirectResult.serializer())) {
+        // v3 chats.createGroup 成功通常只返回 {}；随后刷新会话列表定位新群
+        return when (val res = rpc.callRaw("chats.createGroup", params)) {
             is RpcOutcome.Ok -> {
-                val entity = res.value.chat.toEntity(chatDao.get(res.value.chat.chatId))
-                chatDao.upsert(entity)
-                RpcOutcome.Ok(entity)
+                val raw = res.value
+                val chatObj = raw["chat"] as? kotlinx.serialization.json.JsonObject
+                val returned = chatObj?.let {
+                    runCatching {
+                        com.oldchat.material.core.AppJson.decodeFromJsonElement(DialogDto.serializer(), it)
+                    }.getOrNull()
+                }
+                if (returned != null && returned.chatId > 0) {
+                    val entity = returned.toEntity(chatDao.get(returned.chatId))
+                    chatDao.upsert(entity)
+                    return RpcOutcome.Ok(entity)
+                }
+                val refreshed = syncDialogs()
+                val candidates = when (refreshed) {
+                    is RpcOutcome.Ok -> refreshed.value
+                    is RpcOutcome.Err -> chatDao.observeAll().let { emptyList() }
+                }
+                val dto = candidates.filter { it.type == 2 && it.title == title }.maxByOrNull { it.chatId }
+                    ?: candidates.filter { it.type == 2 }.maxByOrNull { it.activityMs }
+                if (dto != null) {
+                    val entity = dto.toEntity(chatDao.get(dto.chatId))
+                    chatDao.upsert(entity)
+                    RpcOutcome.Ok(entity)
+                } else {
+                    RpcOutcome.Err(com.oldchat.material.core.rpc.OcError.Method("GROUP_CREATED_NOT_FOUND"))
+                }
             }
             is RpcOutcome.Err -> res
         }

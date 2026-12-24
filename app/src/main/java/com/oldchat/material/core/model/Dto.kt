@@ -23,16 +23,24 @@ data class PublicUser(
     @SerialName("reputation_score") val reputationScore: Int = 0,
     @SerialName("profile_ver") val profileVer: Int = 0,
     @SerialName("is_online") val isOnline: Boolean = false,
+    @SerialName("presence_status") val presenceStatus: String = "",
+    @SerialName("presence_text") val presenceText: String = "",
 ) {
     val displayName: String get() = nickname.ifBlank { username.ifBlank { "用户 $userId" } }
 }
 
 @Serializable
-data class TitleDto(val id: Int = 0, val name: String = "", val color: String = "")
+data class TitleDto(
+    val id: Int = 0,
+    @SerialName("title_id") val titleId: String = "",
+    val name: String = "",
+    val color: String = "",
+)
 
 @Serializable
 data class LoginResult(
     val token: String = "",
+    @SerialName("access_token") val accessToken: String = "",
     @SerialName("device_id") val deviceId: Long = 0,
     val user: PublicUser = PublicUser(),
     val email: String = "",
@@ -45,7 +53,9 @@ data class LoginResult(
     @SerialName("show_checkin_streak") val showCheckinStreak: Boolean = false,
     @SerialName("scratch_remaining") val scratchRemaining: Int = 0,
     val reviewer: Boolean = false,
-)
+) {
+    val effectiveToken: String get() = token.ifBlank { accessToken }
+}
 
 @Serializable
 data class MeResult(
@@ -62,7 +72,13 @@ data class MeResult(
 )
 
 @Serializable
-data class UsersResult(val users: List<PublicUser>? = null)
+data class UsersResult(
+    val users: List<PublicUser>? = null,
+    /** v3 部分接口兼容 members 键 */
+    val members: List<PublicUser>? = null,
+) {
+    val all: List<PublicUser> get() = users ?: members.orEmpty()
+}
 
 @Serializable
 data class UserResult(val user: PublicUser = PublicUser())
@@ -83,10 +99,39 @@ data class ProfileResult(
 data class FriendItem(
     val user: PublicUser = PublicUser(),
     @SerialName("chat_id") val chatId: Long = 0,
+    @SerialName("peer_user_id") val peerUserId: Long = 0,
     val remark: String = "",
+    @SerialName("remark_name") val remarkName: String = "",
     @SerialName("is_online") val isOnline: Boolean = false,
     @SerialName("presence_status") val presenceStatus: String = "",
-)
+    @SerialName("presence_text") val presenceText: String = "",
+    val uid: Long = 0,
+    val ncuid: Long = 0,
+    @SerialName("display_name") val displayName: String = "",
+    @SerialName("user_title") val userTitle: String = "",
+    @SerialName("avatar_url") val avatarUrl: String = "",
+) {
+    /** 兼容 v3 的嵌套 user 与扁平字段两种返回 */
+    fun normalized(): FriendItem {
+        val uidValue = user.userId.takeIf { it > 0 } ?: peerUserId.takeIf { it > 0 } ?: uid.takeIf { it > 0 } ?: ncuid
+        val name = displayName.ifBlank { user.nickname }
+        val merged = user.copy(
+            userId = uidValue,
+            nickname = user.nickname.ifBlank { name },
+            title = user.title.ifBlank { userTitle },
+            avatarUrl = user.avatarUrl.ifBlank { avatarUrl },
+            isOnline = user.isOnline || isOnline || presenceStatus == "online",
+            presenceStatus = user.presenceStatus.ifBlank { presenceStatus },
+            presenceText = user.presenceText.ifBlank { presenceText },
+        )
+        return copy(
+            user = merged,
+            peerUserId = if (peerUserId > 0) peerUserId else uidValue,
+            remark = remark.ifBlank { remarkName },
+            isOnline = merged.isOnline,
+        )
+    }
+}
 
 @Serializable
 data class FriendsResult(val friends: List<FriendItem>? = null)
@@ -97,7 +142,25 @@ data class FriendRequestItem(
     @SerialName("from_user") val fromUser: PublicUser = PublicUser(),
     val status: Int = 0,
     @SerialName("created_at") val createdAt: Long = 0,
-)
+    @SerialName("from_uid") val fromUid: Long = 0,
+    @SerialName("from_ncuid") val fromNcuid: Long = 0,
+    @SerialName("from_display_name") val fromDisplayName: String = "",
+    @SerialName("from_username") val fromUsername: String = "",
+    @SerialName("from_title") val fromTitle: String = "",
+    @SerialName("avatar_url") val avatarUrl: String = "",
+) {
+    fun normalized(): FriendRequestItem {
+        val uidValue = fromUser.userId.takeIf { it > 0 } ?: fromUid.takeIf { it > 0 } ?: fromNcuid
+        val merged = fromUser.copy(
+            userId = uidValue,
+            username = fromUser.username.ifBlank { fromUsername },
+            nickname = fromUser.nickname.ifBlank { fromDisplayName },
+            title = fromUser.title.ifBlank { fromTitle },
+            avatarUrl = fromUser.avatarUrl.ifBlank { avatarUrl },
+        )
+        return copy(fromUser = merged)
+    }
+}
 
 @Serializable
 data class RequestsResult(val requests: List<FriendRequestItem>? = null)
@@ -186,8 +249,12 @@ data class MembersDiffResult(
     val members: List<PublicChatMember>? = null,
     val users: List<PublicUser>? = null,
     @SerialName("next_ver") val nextVer: Int = 0,
+    val version: Int = 0,
+    @SerialName("since_ver") val sinceVer: Int = 0,
     @SerialName("has_more") val hasMore: Boolean = false,
-)
+) {
+    val effectiveVer: Int get() = nextVer.takeIf { it > 0 } ?: version.takeIf { it > 0 } ?: sinceVer
+}
 
 @Serializable
 data class OnlineCountResult(val online: Int = 0)
@@ -208,7 +275,17 @@ data class MessageDto(
     val deleted: Boolean = false,
     val ext: JsonObject? = null,
     @SerialName("created_at") val createdAt: Long = 0,
-)
+    // 旧版/兼容字段
+    @SerialName("from_uid") val fromUid: Long = 0,
+    @SerialName("msg_type") val msgType: Int = 0,
+    @SerialName("media_url") val mediaUrl: String = "",
+) {
+    fun normalized(fallbackChatId: Long = 0): MessageDto = copy(
+        chatId = chatId.takeIf { it > 0 } ?: fallbackChatId,
+        senderId = senderId.takeIf { it > 0 } ?: fromUid,
+        type = if (msgType > 0) msgType else type,
+    )
+}
 
 @Serializable
 data class HistoryResult(
@@ -266,6 +343,8 @@ data class DifferenceResult(
     val pts: Long = 0,
     @SerialName("server_pts") val serverPts: Long = 0,
     val events: List<SyncEvent>? = null,
+    @SerialName("has_more") val hasMore: Boolean = false,
+    @SerialName("too_long") val tooLong: Boolean = false,
 )
 
 // ---------- 媒体 ----------
@@ -287,6 +366,9 @@ data class UploadInitResult(
     @SerialName("media_id") val mediaId: Long = 0,
     @SerialName("upload_id") val uploadId: String = "",
     val mode: String = "",
+    @SerialName("upload_method") val uploadMethod: String = "",
+    @SerialName("put_url") val putUrl: String = "",
+    @SerialName("put_headers") val putHeaders: Map<String, String>? = null,
     @SerialName("expires_at") val expiresAt: Long = 0,
 )
 
@@ -294,6 +376,8 @@ data class UploadInitResult(
 data class UploadChunkResult(
     @SerialName("upload_id") val uploadId: String = "",
     @SerialName("next_offset") val nextOffset: Long = 0,
+    val offset: Long = 0,
+    val uploaded: Long = 0,
 )
 
 @Serializable
@@ -346,7 +430,10 @@ data class MomentCommentDto(
     val id: Long = 0,
     @SerialName("moment_id") val momentId: Long = 0,
     val author: PublicUser = PublicUser(),
+    @SerialName("user_id") val userId: Long = 0,
+    @SerialName("author_name") val authorName: String = "",
     @SerialName("reply_to_user_id") val replyToUserId: Long = 0,
+    @SerialName("reply_to_name") val replyToName: String = "",
     val body: String = "",
     @SerialName("created_at") val createdAt: Long = 0,
 )
@@ -389,9 +476,21 @@ data class UpdateDto(
 )
 
 @Serializable
+data class ServerKeyDto(
+    @SerialName("key_id") val keyId: Int = 0,
+    @SerialName("public_hex") val publicHex: String = "",
+    val active: Boolean = false,
+    @SerialName("created_at") val createdAt: Long = 0,
+)
+
+@Serializable
+data class KeysResult(val keys: List<ServerKeyDto>? = null)
+
+@Serializable
 data class BootstrapInfo(
     @SerialName("base_url") val baseUrl: String = "",
     @SerialName("backup_urls") val backupUrls: List<String>? = null,
+    @SerialName("server_keys") val serverKeys: List<ServerKeyDto>? = null,
     val announcement: AnnouncementDto? = null,
     val update: UpdateDto? = null,
     @SerialName("dev_update") val devUpdate: UpdateDto? = null,

@@ -79,7 +79,8 @@ class ChatViewModel(private val session: UserSession, val chatId: Long) : ViewMo
         }
     }
 
-    private fun textBody(text: String): String = buildJsonObject { put("text", text) }.toString()
+    // v3 约定：text(1) 的 body 是纯文本，不再是旧开放网关的 {"text":...} JSON
+    private fun textBody(text: String): String = text
 
     private fun checkText(text: String): Boolean {
         if (text.isBlank()) {

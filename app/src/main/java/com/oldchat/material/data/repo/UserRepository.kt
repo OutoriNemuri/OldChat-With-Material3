@@ -43,40 +43,40 @@ class UserRepository(
         users.firstOrNull { it.userId == meId }?.let { session.updateUser(it) }
     }
 
-    /** 只请求本地缺失的用户；已缓存的一律复用（增量参数 known_vers 必传） */
+    /** 只请求本地缺失的用户（v3 users.get 单次 ids ≤ 50，不再传 known_vers） */
     suspend fun ensureUsers(ids: Collection<Long>): RpcOutcome<Unit> {
         val need = ids.filter { it > 0 }.distinct()
         if (need.isEmpty()) return RpcOutcome.Ok(Unit)
         val existing = userDao.getByIds(need).associateBy { it.userId }
         val missing = need.filter { it !in existing }
         if (missing.isEmpty()) return RpcOutcome.Ok(Unit)
-        val known: Map<Long, Int> = existing.mapValues { it.value.profileVer }
-        val params = buildJsonObject {
-            putJsonArray("ids") { missing.forEach { add(it) } }
-            putJsonObject("known_vers") { known.forEach { (k, v) -> put(k.toString(), v) } }
-        }
-        return when (val res = rpc.call("users.get", params, UsersResult.serializer())) {
-            is RpcOutcome.Ok -> {
-                upsertUsers(res.value.users.orEmpty())
-                RpcOutcome.Ok(Unit)
+        for (chunk in missing.chunked(50)) {
+            val params = buildJsonObject { putJsonArray("ids") { chunk.forEach { add(it) } } }
+            when (val res = rpc.call("users.get", params, UsersResult.serializer())) {
+                is RpcOutcome.Ok -> upsertUsers(res.value.all)
+                is RpcOutcome.Err -> return res
             }
-            is RpcOutcome.Err -> res
         }
+        return RpcOutcome.Ok(Unit)
     }
 
-    /** 强制刷新指定用户（忽略本地缓存） */
+    /** 强制刷新指定用户（忽略本地缓存，v3 单次 ids ≤ 50） */
     suspend fun refreshUsers(ids: Collection<Long>): RpcOutcome<List<PublicUser>> {
         val need = ids.filter { it > 0 }.distinct()
         if (need.isEmpty()) return RpcOutcome.Ok(emptyList())
-        val params = buildJsonObject { putJsonArray("ids") { need.forEach { add(it) } } }
-        return when (val res = rpc.call("users.get", params, UsersResult.serializer())) {
-            is RpcOutcome.Ok -> {
-                val users = res.value.users.orEmpty()
-                upsertUsers(users)
-                RpcOutcome.Ok(users)
+        val all = mutableListOf<PublicUser>()
+        for (chunk in need.chunked(50)) {
+            val params = buildJsonObject { putJsonArray("ids") { chunk.forEach { add(it) } } }
+            when (val res = rpc.call("users.get", params, UsersResult.serializer())) {
+                is RpcOutcome.Ok -> {
+                    val users = res.value.all
+                    upsertUsers(users)
+                    all += users
+                }
+                is RpcOutcome.Err -> return res
             }
-            is RpcOutcome.Err -> res
         }
+        return RpcOutcome.Ok(all)
     }
 
     suspend fun refreshMe(): RpcOutcome<PublicUser> {

@@ -16,6 +16,8 @@ import com.oldchat.material.core.AppJson
 import com.oldchat.material.core.model.LoginResult
 import com.oldchat.material.core.model.PublicUser
 import com.oldchat.material.core.rpc.RpcClient
+import com.oldchat.material.core.rpc.RpcTransport
+import com.oldchat.material.core.net.RawResponse
 import com.oldchat.material.data.SettingsStore
 import com.oldchat.material.data.UserSession
 import com.oldchat.material.data.db.ChatEntity
@@ -42,6 +44,7 @@ import kotlinx.serialization.encodeToString
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import java.io.IOException
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -168,21 +171,24 @@ class ScreenshotTest {
             .allowMainThreadQueries()
             .build()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val offlineTransport = object : RpcTransport {
+            override suspend fun execute(jsonPayload: String, timeoutMs: Long): RawResponse = throw IOException("offline")
+        }
         val rpc = RpcClient(
-            http = container.http,
+            transport = offlineTransport,
             tokenProvider = { container.sessionStore.token },
-            baseUrlProvider = { "http://127.0.0.1:1" },
         )
         val userRepo = UserRepository(db.userDao(), rpc, container.sessionStore)
         val dialogRepo = DialogRepository(db.chatDao(), db.chatMemberDao(), db.kvDao(), rpc, userRepo)
         val messageRepo = MessageRepository(db, rpc, userRepo, dialogRepo)
         val friendRepo = FriendRepository(db.kvDao(), rpc, userRepo)
-        val momentRepo = MomentRepository(db.momentDao(), rpc, userRepo)
+        val momentRepo = MomentRepository(db.momentDao(), rpc, userRepo, container.sessionStore)
         val mediaRepo = MediaRepository(app, db.mediaDao(), rpc, container.http, scope)
         val outbox = OutboxSender(db, rpc, container.sessionStore, scope)
         val sync = SyncEngine(
             session = container.sessionStore,
             rpc = rpc,
+            transport = container.transport,
             db = db,
             dialogRepo = dialogRepo,
             messageRepo = messageRepo,
